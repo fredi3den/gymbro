@@ -27,7 +27,7 @@ rings, low parallettes, mat, skipping rope, a free wall) and **your level**. It 
 
 ## 2. Users & scope
 
-- **Primary user:** you. Single user, single device, PWA installed on your phone.
+- **Primary user:** you. Single user, single device, Android app installed on your phone.
 - **Phone only.** Layouts are designed for a portrait phone screen (one column,
   bottom tab bar, thumb-reachable controls). No desktop or tablet layout is planned.
 - **Out of scope for v1:** accounts, cloud sync, social features, nutrition, video
@@ -127,27 +127,24 @@ data-driven object, so programs can override it.
 
 ## 4. Tech stack
 
+Built the same way as budgit: a native Android app.
+
 | Concern | Choice | Why |
 |---|---|---|
-| App type | **PWA** (installable, offline) | One codebase, runs on your phone, no app store |
-| Framework | **React 19 + TypeScript + Vite** | Mature, fast dev loop |
-| Styling | **Tailwind CSS** + headless UI primitives (Radix) | Quick, consistent, accessible |
-| State | **Zustand** for UI/session state | Small, no boilerplate |
-| Storage | **IndexedDB via Dexie.js** (+ `dexie-react-hooks` live queries) | Offline, handles thousands of set logs easily |
-| Routing | **React Router** (or TanStack Router) | Standard |
-| Charts | **Recharts** | Simple, sufficient |
-| Skill tree | Custom SVG layout (tree is small); React Flow only if it grows | No heavy dependency |
-| Offline | **vite-plugin-pwa** (Workbox) | Service worker + manifest |
-| Validation | **Zod** schemas for seed data, import files, and DB migrations | Catches broken seed data at build time |
-| Tests | **Vitest** (progression engine, schemas), **Playwright** (logger flows) | |
-| Hosting | **GitHub Pages** via GitHub Actions | Free, the repo is already on GitHub |
+| App type | **Native Android** (Kotlin, min SDK 26, target 35) | Runs on your phone, no app store needed |
+| UI | **Jetpack Compose** + Material 3, Nunito font | Same look and feel as budgit |
+| State | `AndroidViewModel` + `StateFlow` | Simple, no extra libraries |
+| Storage | One JSON file (`kotlinx.serialization`, `AtomicFile`) in app storage | Offline, easy backup/restore |
+| Content | Exercises, chains, skills and programs as Kotlin data in the app | Versioned with the code, checked by unit tests |
+| Tests | JUnit: content consistency + progression rules | Runs in CI before every build |
+| Build & release | GitHub Actions builds a signed APK on every push to `main` and publishes it as a release | Download and install from your phone |
 
-Seed content (exercises, chains, skills, programs) lives as **typed TS/JSON files
-in the repo** (`src/data/`). It is versioned with the app and validated by Zod in CI.
-User data lives in IndexedDB and references seed data by stable string IDs
-(e.g. `pull.ring-row.feet-elevated`).
+User data references content by stable string IDs (e.g. `pull.pullup`).
 
 ## 5. Data model
+
+The first sketch below was written for a web app. The real model is in
+`app/src/main/java/app/gymbro/Model.kt` and follows the same ideas.
 
 ```ts
 type Pattern = 'h_push' | 'v_push' | 'v_pull' | 'h_pull' | 'core' | 'legs' | 'mobility';
@@ -208,7 +205,7 @@ interface Slot {
   rpe?: number; tempo?: string;           // '3-1-1-0'
 }
 
-// ----- user data (IndexedDB) -----
+// ----- user data (saved on the phone) -----
 interface Session { id; startedAt; endedAt?; programId?; dayId?; notes?; bodyweight? }
 interface SetLog {
   id; sessionId; exerciseId; blockIndex; setIndex;
@@ -243,35 +240,25 @@ Bottom tab bar: **Today · Skills · Library · Progress · More**.
 
 ```
 gymbro/
-├─ src/
-│  ├─ data/              # seed content (exercises, chains, skills, programs) + zod schemas
-│  ├─ db/                # Dexie schema, migrations, repositories
-│  ├─ engine/            # progression rules, PR/volume derivation, program scheduler (pure TS, unit tested)
-│  ├─ features/
-│  │  ├─ today/  workout/  library/  skills/  programs/  progress/  settings/
-│  ├─ components/        # shared UI (Stepper, Timer, SetCard, Chart wrappers)
-│  ├─ hooks/  lib/  styles/
-│  └─ main.tsx
-├─ tests/e2e/            # Playwright
+├─ app/src/main/java/app/gymbro/
+│  ├─ Catalog.kt        # exercises + progression chains
+│  ├─ Skills.kt         # skill trees
+│  ├─ Programs.kt       # programs + quick sessions
+│  ├─ Model.kt          # saved data, progression rules, stats (pure Kotlin)
+│  ├─ Repository.kt     # JSON file storage + backup
+│  ├─ GymViewModel.kt
+│  └─ ui/               # Compose screens: Today, Workout, Plan, Skills, Library, Progress, Timer
+├─ app/src/test/        # unit tests
 ├─ docs/
-└─ .github/workflows/    # CI (typecheck, lint, test, validate data) + Pages deploy
+└─ .github/workflows/   # build + release APK
 ```
 
 ## 8. Roadmap
 
-| Milestone | Scope | Done when |
+| Milestone | Scope | Status |
 |---|---|---|
-| **M0: Scaffold** | Vite + React + TS + Tailwind + PWA + Dexie, CI, Pages deploy | Empty app installs on your phone |
-| **M1: Content** | Zod schemas; seed all exercises, chains, skills, programs from these docs | `npm run validate-data` passes, Library screen browsable |
-| **M2: Logger** | Freestyle workout, set logging, rest/hold timers, ghost values, session summary | You can log a real workout end to end, offline |
-| **M3: Programs** | Program activation, next-day scheduler, slot → chain resolution, auto-progression suggestions | Foundation program runs for 2 weeks without manual edits |
-| **M4: Skills** | Skill tree UI, test mode, unlock logic, focus skills feeding skill blocks | Unlocking a node changes the next skill block |
-| **M5: Progress** | PRs, charts, heatmap, balance check, body metrics | Charts show real data from M2–M4 |
-| **M6: Polish** | Interval timers, warm-up generator, backup/restore, custom exercises, program editor, illustrations | Daily driver |
-
-Suggested order inside M1: write the **engine and schemas first**, with tests on
-progression rules. Most of the bugs in a tracker like this end up in "what's my
-next exercise" logic.
+| **v1** | Library, chains, skills, programs, workout logger with rest/hold timers, auto-progression, skill tests, progress, interval timer, level test, backup | ✅ Built |
+| **Next** | Custom exercises, program editor, warm-up generator, body metrics, exercise illustrations, re-test reminders for skills | Planned |
 
 ## 9. Decisions & open questions
 
@@ -285,9 +272,7 @@ next exercise" logic.
   trained with ring curls and single-leg hip thrusts instead.
 - **Skipping rope:** yes. Added as a cardio chain (see EXERCISES §7) and used in
   warm-ups and conditioning.
-- **Platform:** phone only.
+- **Platform:** phone only, native Android app built like budgit.
 
-**Open**
-- **Current level:** a quick onboarding test (max push-ups, max pull-ups, max
-  dips, hollow hold, squat, 1-min rope skips) to place you on each chain
-  automatically. Proposed for M3.
+- **Current level:** a quick test (max push-ups, pull-ups, dips, hollow hold,
+  squats) places you on each chain. Every level can be fine-tuned in the Plan tab.
