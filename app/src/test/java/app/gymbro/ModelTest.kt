@@ -188,4 +188,26 @@ class ProgressionTest {
         assertEquals(10, AppData().suggestedValue(s, e2))
         assertEquals(5, AppData().suggestedValue(s, e2.copy(sets = emptyList())))
     }
+
+    @Test
+    fun sixDayProgramIsAddedOnce() {
+        val fresh = AppData().migrated()
+        assertEquals(listOf("Push A", "Pull A", "Legs A", "Push B", "Pull B", "Legs B"), fresh.templates.map { it.name })
+        assertEquals(listOf("handstand", "frontlever"), fresh.focusSkills)
+        assertEquals(DATA_VERSION, fresh.version)
+        assertTrue(fresh.migrated() === fresh)
+        // Every line resolves to something to train, and a whole workout is about 6 lines.
+        for (t in fresh.templates) {
+            assertEquals(t.name, 6, t.items.size)
+            for (item in t.items) assertNotNull("${t.name}/${item.id}", fresh.entryFor(item, "x"))
+        }
+        assertEquals(fresh.templates.flatMap { it.items }.map { it.id }.distinct().size, fresh.templates.sumOf { it.items.size })
+
+        // Workouts you made stay first, a name you already have isn't added twice, and the first added one is up next.
+        val mine = WorkoutTemplate("m1", "Push A")
+        val other = WorkoutTemplate("m2", "Stretch")
+        val upgraded = AppData(templates = listOf(mine, other), nextWorkout = 1).migrated()
+        assertEquals(listOf("Push A", "Stretch", "Pull A", "Legs A", "Push B", "Pull B", "Legs B"), upgraded.templates.map { it.name })
+        assertEquals(2, upgraded.nextWorkout)
+    }
 }

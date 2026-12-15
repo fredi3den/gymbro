@@ -23,8 +23,14 @@ class Store private constructor(context: Context) {
     private val saveLock = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _state = MutableStateFlow(repo.load())
+    private val loaded = repo.load()
+    private val _state = MutableStateFlow(loaded.migrated())
     val state: StateFlow<AppData> = _state.asStateFlow()
+
+    init {
+        // Save right away if loading upgraded the data, so the widget and the file agree.
+        if (_state.value !== loaded) scope.launch { saveLock.withLock { repo.save(_state.value) } }
+    }
 
     fun update(change: (AppData) -> AppData) {
         val before = _state.value

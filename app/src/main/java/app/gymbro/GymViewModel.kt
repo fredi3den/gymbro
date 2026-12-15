@@ -325,7 +325,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
             }.getOrNull()
         } ?: return false
         _rest.value = null
-        update { imported }
+        update { imported.migrated() }
         return true
     }
 }
