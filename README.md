@@ -16,9 +16,10 @@ It logs workouts, runs goal-based programs, and helps you learn calisthenics ski
 step by step, from your first tuck to the full skill.
 
 ## Features
-- **Today:** your next program workout filled in at your level, focus skills, quick 8–15 min sessions, this week's progress
+- **Today:** your next workout filled in at your level, focus skills, this week's progress
 - **Workout logger:** reps or hold time per set, a rest timer that starts on its own, a 3-2-1 hold timer, last session's numbers as hints, swap to an easier or harder variation, screen stays on
-- **Programs:** Foundation, Strength, Build muscle, Skill focus, Conditioning, Rep goals, Mobility. Each slot uses your current step on a progression, and Gymbro suggests the next step once you hit the top of the rep range two workouts in a row
+- **Your workouts:** build your own (e.g. Push A, Pull A, Legs A…). Each line either follows your level on a progression, is a fixed exercise, or is one of your focus skills, with your own sets, rep or hold range and rest. Workouts rotate in the order you set. Gymbro suggests the next step on a progression once you hit the top of the range two workouts in a row. Any past workout can be saved as one of yours
+- **Home screen widget:** during a workout it shows the current exercise and set; adjust the number with − / + and tap Log. Otherwise it shows what's up next, the days you trained this week and your streak, with a Start button. Long-press your home screen → Widgets → Gymbro to add it
 - **Skills:** 13 skill trees (handstand, HSPU, L-sit → V-sit, crow → elbow lever, front lever, back lever, planche, one-arm pull-up, one-arm push-up, pistol, bridge, jump rope, ring support) with a goal for every step. Star two focus skills and they show up in your workouts
 - **Library:** over 220 exercises, all doable with your gear, with how-to cues and your history
 - **Progress:** workouts per week, week streak, push/pull balance, personal bests, full history
@@ -49,7 +50,8 @@ The APK is at `app/build/outputs/apk/release/app-release.apk`.
 |---|---|
 | `app/src/main/java/app/gymbro/Catalog.kt` | Exercises and progression chains |
 | `app/src/main/java/app/gymbro/Skills.kt` | Skill trees and their goals |
-| `app/src/main/java/app/gymbro/Programs.kt` | Programs and quick sessions |
+| `app/src/main/java/app/gymbro/Programs.kt` | Your workouts (data model) |
+| `app/src/main/java/app/gymbro/widget/` | Home screen widget |
 | `app/src/main/java/app/gymbro/Model.kt` | Saved data, progression rules, stats |
 | `app/src/main/java/app/gymbro/ui/` | Jetpack Compose screens |
 

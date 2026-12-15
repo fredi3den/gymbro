@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Gymbro</string>
+    <string name="widget_name">Gymbro workout</string>
+    <string name="widget_description">Log sets from your home screen and see your week.</string>
 </resources>

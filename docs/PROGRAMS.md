@@ -1,5 +1,8 @@
 # Workout Programs
 
+> Reference only. The app no longer ships these as presets: you build your own
+> workouts in the Workouts tab. Use these as ideas.
+
 Programs prescribe **slots**, not fixed exercises. `H Pull 3×8–12` means "your
 current step on the horizontal pull chain, 3 sets of 8–12". The app resolves
 each slot against your level, then applies **double progression** (see

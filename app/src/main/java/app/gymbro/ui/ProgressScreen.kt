@@ -201,7 +201,7 @@ private fun BalanceCard(data: AppData, today: LocalDate) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionSheet(s: Session, onDelete: () -> Unit, onDismiss: () -> Unit) {
+fun SessionSheet(s: Session, onSaveAsWorkout: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = Cream) {
         Column(
@@ -227,6 +227,11 @@ fun SessionSheet(s: Session, onDelete: () -> Unit, onDismiss: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onSaveAsWorkout) {
+                androidx.compose.material3.Icon(Icons.Filled.FitnessCenter, null, tint = Flame)
+                Spacer(Modifier.width(6.dp))
+                Text("Save as one of my workouts", color = Flame)
+            }
             TextButton(onClick = onDelete) {
                 androidx.compose.material3.Icon(Icons.Filled.Delete, null, tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(6.dp))

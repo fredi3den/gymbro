@@ -1,6 +1,7 @@
 package app.gymbro.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,11 +44,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.gymbro.AppData
-import app.gymbro.Day
 import app.gymbro.WARM_UP
 import app.gymbro.entryFor
-import app.gymbro.nextDay
-import app.gymbro.program
+import app.gymbro.nextTemplate
 import app.gymbro.skill
 import app.gymbro.skillComplete
 import app.gymbro.skillDone
@@ -74,10 +73,10 @@ fun TodayScreen(
     onContinue: () -> Unit,
     onFreestyle: () -> Unit,
     onTimer: () -> Unit,
-    onQuick: (Day) -> Unit,
     onPractice: (String) -> Unit,
     onOpenSkill: (String) -> Unit,
-    onPickProgram: () -> Unit,
+    onCreateWorkout: () -> Unit,
+    onAllWorkouts: () -> Unit,
     onPlacement: () -> Unit,
 ) {
     val today = LocalDate.now()
@@ -112,7 +111,7 @@ fun TodayScreen(
             if (active != null) {
                 ActiveWorkoutCard(active.title, active.entries.sumOf { it.sets.size }, onContinue)
             } else {
-                NextWorkoutCard(data, onStartNext, onPickProgram)
+                NextWorkoutCard(data, onStartNext, onCreateWorkout, onAllWorkouts)
             }
         }
         item {
@@ -162,20 +161,6 @@ fun TodayScreen(
                 }
             }
         }
-        item { SectionHeader("Quick sessions") }
-        item {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.bleed(20.dp), contentPadding = PaddingValues(horizontal = 20.dp)) {
-                items(app.gymbro.QuickSessions, key = { it.name }) { day ->
-                    SoftCard(onClick = { onQuick(day) }, modifier = Modifier.width(150.dp)) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(day.name, style = MaterialTheme.typography.titleSmall)
-                            Spacer(Modifier.height(2.dp))
-                            Text(day.note, style = MaterialTheme.typography.bodySmall, color = InkSoft, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -208,36 +193,43 @@ private fun ActiveWorkoutCard(title: String, sets: Int, onContinue: () -> Unit) 
 }
 
 @Composable
-private fun NextWorkoutCard(data: AppData, onStart: () -> Unit, onPickProgram: () -> Unit) {
-    val p = program(data.programId)
-    val day = data.nextDay()
-    if (p == null || day == null) {
-        SoftCard(onClick = onPickProgram) {
+private fun NextWorkoutCard(data: AppData, onStart: () -> Unit, onCreate: () -> Unit, onAll: () -> Unit) {
+    val t = data.nextTemplate()
+    if (t == null) {
+        SoftCard(onClick = onCreate) {
             Column(Modifier.padding(20.dp)) {
-                Text("Pick a program", style = MaterialTheme.typography.titleLarge)
+                Text("Make your workouts", style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Choose a plan for your goal in the Plan tab. Gymbro fills every workout with the right exercise for your level.",
+                    "Build one workout per training day. Exercises can follow your level, so they get harder as you get stronger.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = InkSoft,
                 )
                 Spacer(Modifier.height(16.dp))
-                FlameButton("Browse programs", onPickProgram, Modifier.fillMaxWidth())
+                FlameButton("Create a workout", onCreate, Modifier.fillMaxWidth())
             }
         }
         return
     }
+    val index = data.templates.indexOf(t)
     SoftCard {
         Column(Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                InfoChip(p.name, goalColor(p.goal), icon = goalIcon(p.goal))
+                InfoChip("Up next", Flame)
                 Spacer(Modifier.width(8.dp))
-                InfoChip("Day ${data.programDay.mod(p.days.size) + 1} of ${p.days.size}", InkSoft)
+                InfoChip("${index + 1} of ${data.templates.size}", InkSoft)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "All workouts",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Flame,
+                    modifier = Modifier.clip(CircleShape).clickable(onClick = onAll).padding(horizontal = 8.dp, vertical = 4.dp),
+                )
             }
             Spacer(Modifier.height(10.dp))
-            Text(day.name, style = MaterialTheme.typography.headlineSmall)
+            Text(t.name, style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(10.dp))
-            day.slots.mapIndexedNotNull { i, slot -> data.entryFor(slot, "$i") }.forEach { e ->
+            t.items.mapIndexedNotNull { i, item -> data.entryFor(item, "$i") }.forEach { e ->
                 Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(if (e.skillId != null) Lavender else Flame))
                     Spacer(Modifier.width(10.dp))
@@ -245,10 +237,14 @@ private fun NextWorkoutCard(data: AppData, onStart: () -> Unit, onPickProgram: (
                     Text(e.targetText(), style = MaterialTheme.typography.labelMedium, color = InkSoft)
                 }
             }
+            if (t.note.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(t.note, style = MaterialTheme.typography.bodySmall, color = Ink)
+            }
             Spacer(Modifier.height(12.dp))
             Text(WARM_UP, style = MaterialTheme.typography.bodySmall, color = InkSoft)
             Spacer(Modifier.height(16.dp))
-            FlameButton("Start workout", onStart, Modifier.fillMaxWidth(), icon = Icons.Filled.PlayArrow)
+            FlameButton("Start workout", onStart, Modifier.fillMaxWidth(), icon = Icons.Filled.PlayArrow, enabled = t.items.isNotEmpty())
         }
     }
 }
@@ -275,7 +271,7 @@ private fun SmallActionCard(
 @Composable
 private fun WeekStrip(data: AppData, today: LocalDate) {
     val thisWeek = data.weeklyCounts(today, weeks = 1).first().second
-    val target = program(data.programId)?.perWeek
+    val target = data.templates.size.takeIf { it in 1..7 }
     SoftCard {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

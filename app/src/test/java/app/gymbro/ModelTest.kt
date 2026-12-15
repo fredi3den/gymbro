@@ -29,15 +29,11 @@ class CatalogTest {
     }
 
     @Test
-    fun programSlotsResolve() {
+    fun everyChainResolvesAsAWorkoutLine() {
         val data = AppData()
-        for (p in Programs + Program("quick", "Quick", Goal.FOUNDATION, "", 1, "", QuickSessions)) for (day in p.days) for (slot in day.slots) {
-            val set = listOfNotNull(slot.chain, slot.exercise, slot.focus).size
-            assertEquals("${p.id}/${day.name}: exactly one of chain/exercise/focus", 1, set)
-            slot.chain?.let { assertNotNull("${p.id}: chain $it", chain(it)) }
-            slot.exercise?.let { assertNotNull("${p.id}: exercise $it", exercise(it)) }
-            assertNotNull("${p.id}/${day.name}", data.entryFor(slot, "x"))
-        }
+        for (c in Chains) assertNotNull(c.id, data.entryFor(TemplateItem("x", chainId = c.id), "x"))
+        assertNotNull(data.entryFor(TemplateItem("x", focus = 0), "x"))
+        assertEquals(null, data.copy(focusSkills = emptyList()).entryFor(TemplateItem("x", focus = 0), "x"))
     }
 
     @Test
@@ -147,11 +143,49 @@ class ProgressionTest {
         assertEquals(3, data.copy(sessions = data.sessions + on(today)).weekStreak(today, zone))
     }
 
+    private fun template(id: String, vararg items: TemplateItem) = WorkoutTemplate(id, id.uppercase(), items = items.toList())
+
     @Test
-    fun programAdvances() {
-        val data = AppData(programId = "strength", programDay = 3)
-        assertEquals("Lower + core", data.nextDay()!!.name)
-        val s = data.buildSession(data.nextDay()!!, "strength", 0) { "id" }
-        assertTrue(s.entries.isNotEmpty())
+    fun workoutLinesUseTheRightRange() {
+        val data = AppData(levels = mapOf("lsit" to 3, "push" to 3))
+        val hold = data.entryFor(TemplateItem("a", chainId = "lsit", repLo = 5, repHi = 8, secLo = 10, secHi = 20), "a")!!
+        assertTrue(hold.timed)
+        assertEquals(10 to 20, hold.lo to hold.hi)
+        val reps = data.entryFor(TemplateItem("b", chainId = "push", repLo = 5, repHi = 8), "b")!!
+        assertEquals("push.pushup", reps.exerciseId)
+        assertEquals(5 to 8, reps.lo to reps.hi)
+    }
+
+    @Test
+    fun workoutsRotate() {
+        val a = template("a", TemplateItem("1", chainId = "push"))
+        val b = template("b", TemplateItem("2", chainId = "pullup"))
+        val c = template("c", TemplateItem("3", exerciseId = "core.plank"))
+        var data = AppData(templates = listOf(a, b, c))
+        assertEquals(a, data.nextTemplate())
+        val s = data.buildSession(a, 0) { "id" }
+        assertEquals("a", s.templateId)
+        assertEquals("A", s.title)
+        data = data.advancedPast("a")
+        assertEquals(b, data.nextTemplate())
+        // Doing c out of order makes a (the one after c) next.
+        data = data.advancedPast("c")
+        assertEquals(a, data.nextTemplate())
+        // A session not from a workout leaves the rotation alone.
+        assertEquals(data, data.advancedPast(null))
+    }
+
+    @Test
+    fun currentEntryAndSuggestion() {
+        val e1 = pushups(8, 8, 8)
+        val e2 = pushups(10).copy(id = "e2", exerciseId = "push.knee")
+        val s = Session("now", 0, entries = listOf(e1, e2))
+        assertEquals("e2", s.currentEntry()!!.id)
+        val data = AppData(sessions = listOf(session("before", 2, e2.copy(sets = listOf(SetLog(12), SetLog(11))))))
+        // Second set: last time's second set.
+        assertEquals(11, data.suggestedValue(s, e2))
+        // Nothing from before: repeat today's last set, else the low end.
+        assertEquals(10, AppData().suggestedValue(s, e2))
+        assertEquals(5, AppData().suggestedValue(s, e2.copy(sets = emptyList())))
     }
 }

@@ -30,13 +30,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.InsertChart
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SportsGymnastics
-import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.FitnessCenter
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.InsertChart
@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.gymbro.GymViewModel
 import app.gymbro.exercise
-import app.gymbro.program
+import app.gymbro.WorkoutTemplate
 import app.gymbro.skill
 import app.gymbro.skillStep
 import kotlinx.coroutines.delay
@@ -80,7 +80,7 @@ import java.time.LocalDate
 
 private enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     TODAY("Today", Icons.Outlined.Home, Icons.Filled.Home),
-    PLAN("Plan", Icons.Outlined.CalendarMonth, Icons.Filled.CalendarMonth),
+    WORKOUTS("Workouts", Icons.Outlined.Checklist, Icons.Filled.Checklist),
     SKILLS("Skills", Icons.Outlined.SportsGymnastics, Icons.Filled.SportsGymnastics),
     LIBRARY("Library", Icons.Outlined.FitnessCenter, Icons.Filled.FitnessCenter),
     PROGRESS("Progress", Icons.Outlined.InsertChart, Icons.Filled.InsertChart),
@@ -101,7 +101,7 @@ fun MainScreen(vm: GymViewModel) {
     var showTimer by rememberSaveable { mutableStateOf(false) }
     var openSkillId by rememberSaveable { mutableStateOf<String?>(null) }
     var openExerciseId by remember { mutableStateOf<String?>(null) }
-    var openProgramId by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<WorkoutTemplate?>(null) }
     var openSessionId by remember { mutableStateOf<String?>(null) }
     var testSkillId by remember { mutableStateOf<String?>(null) }
     var showPlacement by remember { mutableStateOf(false) }
@@ -120,6 +120,15 @@ fun MainScreen(vm: GymViewModel) {
         val s = summary ?: return@LaunchedEffect
         showWorkout = false
         if (s.unlocks.isNotEmpty() || s.promotions.isNotEmpty()) confetti++
+    }
+    // Opened from the widget: show the workout.
+    val openRequest by vm.openWorkout.collectAsStateWithLifecycle()
+    LaunchedEffect(openRequest) {
+        if (openRequest > 0 && vm.state.value.active != null) {
+            openSkillId = null
+            showTimer = false
+            showWorkout = true
+        }
     }
     LaunchedEffect(data.active == null) {
         if (data.active == null) showWorkout = false
@@ -147,6 +156,15 @@ fun MainScreen(vm: GymViewModel) {
     fun open(start: () -> Unit) {
         start()
         showWorkout = true
+    }
+
+    fun deleteTemplate(t: WorkoutTemplate) {
+        val index = vm.deleteTemplate(t.id)
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            val r = snackbar.showSnackbar("\"${t.name}\" deleted", "Undo", duration = SnackbarDuration.Short)
+            if (r == SnackbarResult.ActionPerformed) vm.restoreTemplate(t, index)
+        }
     }
 
     fun toggleFocus(id: String) {
@@ -219,20 +237,31 @@ fun MainScreen(vm: GymViewModel) {
                         data = data,
                         listState = list,
                         menu = menu,
-                        onStartNext = { open(vm::startNextProgramDay) },
+                        onStartNext = { open(vm::startNext) },
                         onContinue = { showWorkout = true },
                         onFreestyle = { open(vm::startFreestyle) },
                         onTimer = { showTimer = true },
-                        onQuick = { day -> open { vm.startDay(day) } },
                         onPractice = { id -> open { vm.practiceSkill(id) } },
                         onOpenSkill = { openSkillId = it },
-                        onPickProgram = { tab = Tab.PLAN },
+                        onCreateWorkout = { editing = WorkoutTemplate("", "") },
+                        onAllWorkouts = { tab = Tab.WORKOUTS },
                         onPlacement = { showPlacement = true },
                     )
-                    Tab.PLAN -> PlanScreen(
+                    Tab.WORKOUTS -> WorkoutsScreen(
                         data = data,
                         listState = list,
-                        onOpenProgram = { openProgramId = it.id },
+                        onNew = { editing = WorkoutTemplate("", "") },
+                        onEdit = { editing = it },
+                        onStart = { t ->
+                            if (data.active == null) open { vm.startTemplate(t.id) }
+                            else scope.launch { snackbar.showSnackbar("Finish your current workout first") }
+                        },
+                        onMove = { t, d -> vm.moveTemplate(t.id, d) },
+                        onMakeNext = { vm.setNext(it.id) },
+                        onDuplicate = { t ->
+                            vm.saveTemplate(t.copy(id = "", name = "${t.name} (copy)".take(40), items = t.items.map { it.copy(id = vm.newItemId()) }))
+                        },
+                        onDelete = { t -> deleteTemplate(t) },
                         onLevel = vm::setLevel,
                         onPlacement = { showPlacement = true },
                     )
@@ -279,6 +308,17 @@ fun MainScreen(vm: GymViewModel) {
         }
         BackHandler(enabled = showWorkout && active != null) { showWorkout = false }
 
+        editing?.let { t ->
+            WorkoutEditorScreen(
+                data = data,
+                initial = t,
+                newItemId = vm::newItemId,
+                onSave = { vm.saveTemplate(it); editing = null; tab = Tab.WORKOUTS },
+                onDelete = if (t.id.isBlank()) null else ({ editing = null; deleteTemplate(t) }),
+                onClose = { editing = null },
+            )
+        }
+
         if (showTimer) {
             TimerScreen(
                 sound = data.sound,
@@ -321,28 +361,14 @@ fun MainScreen(vm: GymViewModel) {
             onDismiss = { openExerciseId = null },
         )
     }
-    openProgramId?.let { program(it) }?.let { p ->
-        ProgramSheet(
-            data = data,
-            p = p,
-            onSelect = {
-                vm.selectProgram(p.id)
-                openProgramId = null
-                tab = Tab.TODAY
-            },
-            onStop = { vm.selectProgram(null); openProgramId = null },
-            onStartDay = { day ->
-                openProgramId = null
-                if (data.active == null) open { vm.startDay(day, if (data.programId == p.id) p.id else null) }
-                else scope.launch { snackbar.showSnackbar("Finish your current workout first") }
-            },
-            onSetDay = vm::setProgramDay,
-            onDismiss = { openProgramId = null },
-        )
-    }
     openSessionId?.let { id -> data.sessions.firstOrNull { it.id == id } }?.let { s ->
         SessionSheet(
             s = s,
+            onSaveAsWorkout = {
+                openSessionId = null
+                val id = vm.saveSessionAsTemplate(s, s.title)
+                editing = vm.state.value.templates.firstOrNull { it.id == id }
+            },
             onDelete = {
                 openSessionId = null
                 val index = vm.deleteSession(s.id)
@@ -379,7 +405,7 @@ fun MainScreen(vm: GymViewModel) {
             onSave = {
                 vm.applyPlacement(it)
                 showPlacement = false
-                scope.launch { snackbar.showSnackbar("Levels set! Check them in the Plan tab.", duration = SnackbarDuration.Short) }
+                scope.launch { snackbar.showSnackbar("Levels set! Check them in the Workouts tab.", duration = SnackbarDuration.Short) }
             },
             onSkip = { vm.skipPlacement(); showPlacement = false },
             onDismiss = { showPlacement = false },

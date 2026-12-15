@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.UUID
@@ -22,11 +20,9 @@ data class RestTimer(val endsAt: Long, val total: Int)
 data class Summary(val session: Session, val promotions: List<Promotion>, val unlocks: List<Unlock>)
 
 class GymViewModel(app: Application) : AndroidViewModel(app) {
-    private val repo = Repository(app)
-    private val saveLock = Mutex()
-
-    private val _state = MutableStateFlow(repo.load())
-    val state: StateFlow<AppData> = _state.asStateFlow()
+    private val store = Store.get(app)
+    val state: StateFlow<AppData> = store.state
+    private val _state get() = store.state
 
     private val _rest = MutableStateFlow<RestTimer?>(null)
     val rest: StateFlow<RestTimer?> = _rest.asStateFlow()
@@ -36,24 +32,26 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun newId() = UUID.randomUUID().toString()
 
-    private fun update(change: (AppData) -> AppData) {
-        _state.update(change)
-        viewModelScope.launch(Dispatchers.IO) {
-            saveLock.withLock { repo.save(_state.value) }
-        }
+    private fun update(change: (AppData) -> AppData) = store.update(change)
+
+    /** Set when the app is opened from the widget, so the workout screen opens. */
+    private val _openWorkout = MutableStateFlow(0)
+    val openWorkout: StateFlow<Int> = _openWorkout.asStateFlow()
+
+    fun requestOpenWorkout() {
+        _openWorkout.update { it + 1 }
     }
 
     // ---- Starting workouts ----
 
-    fun startNextProgramDay() {
-        val data = _state.value
-        val day = data.nextDay() ?: return
-        startDay(day, data.programId)
+    fun startNext() {
+        _state.value.nextTemplate()?.let { startTemplate(it.id) }
     }
 
-    fun startDay(day: Day, programId: String? = null) = update {
-        if (it.active != null) it
-        else it.copy(active = it.buildSession(day, programId, System.currentTimeMillis(), ::newId))
+    fun startTemplate(templateId: String) = update { d ->
+        val t = d.templates.firstOrNull { it.id == templateId }
+        if (d.active != null || t == null) d
+        else d.copy(active = d.buildSession(t, System.currentTimeMillis(), ::newId))
     }
 
     fun startFreestyle() = update {
@@ -140,15 +138,7 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         }
         val promotions = data.promotions(done)
         val unlocks = data.skillPasses(done)
-        update { d ->
-            val program = program(d.programId)
-            val advance = program != null && done.programId == program.id
-            d.copy(
-                active = null,
-                sessions = d.sessions + done,
-                programDay = if (advance) (d.programDay + 1).mod(program!!.days.size) else d.programDay,
-            )
-        }
+        update { d -> d.copy(active = null, sessions = d.sessions + done).advancedPast(done.templateId) }
         // Skill steps unlock right away: you met the target. Chain promotions are offered on the summary.
         val today = LocalDate.now()
         if (unlocks.isNotEmpty()) update { d -> unlocks.fold(d) { acc, u -> acc.withUnlock(u, today) } }
@@ -217,12 +207,70 @@ class GymViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun selectProgram(id: String?) = update { it.copy(programId = id, programDay = 0) }
+    // ---- Your workouts ----
 
-    fun setProgramDay(index: Int) = update { d ->
-        val p = program(d.programId) ?: return@update d
-        d.copy(programDay = index.mod(p.days.size))
+    fun newItemId() = newId()
+
+    /** Saves a new (blank id) or edited workout. Returns its id. */
+    fun saveTemplate(t: WorkoutTemplate): String {
+        val saved = if (t.id.isBlank()) t.copy(id = newId()) else t
+        update { d ->
+            if (d.templates.any { it.id == saved.id }) d.copy(templates = d.templates.map { if (it.id == saved.id) saved else it })
+            else d.copy(templates = d.templates + saved)
+        }
+        return saved.id
     }
+
+    /** Returns the position it had, for undo. */
+    fun deleteTemplate(id: String): Int {
+        val index = _state.value.templates.indexOfFirst { it.id == id }
+        update { d ->
+            val list = d.templates.filterNot { it.id == id }
+            val next = if (index in 0 until d.nextWorkout) d.nextWorkout - 1 else d.nextWorkout
+            d.copy(templates = list, nextWorkout = if (list.isEmpty()) 0 else next.mod(list.size))
+        }
+        return index
+    }
+
+    fun restoreTemplate(t: WorkoutTemplate, index: Int) = update { d ->
+        val list = d.templates.toMutableList()
+        list.add(index.coerceIn(0, list.size), t)
+        d.copy(templates = list)
+    }
+
+    fun moveTemplate(id: String, delta: Int) = update { d ->
+        val i = d.templates.indexOfFirst { it.id == id }
+        val j = i + delta
+        if (i < 0 || j !in d.templates.indices) return@update d
+        val nextId = d.nextTemplate()?.id
+        val list = d.templates.toMutableList().also { it.add(j, it.removeAt(i)) }
+        d.copy(templates = list, nextWorkout = list.indexOfFirst { it.id == nextId }.coerceAtLeast(0))
+    }
+
+    fun setNext(id: String) = update { d ->
+        val i = d.templates.indexOfFirst { it.id == id }
+        if (i < 0) d else d.copy(nextWorkout = i)
+    }
+
+    /** Turns a workout you did into one of your workouts, keeping the progressions it followed. */
+    fun saveSessionAsTemplate(s: Session, name: String): String = saveTemplate(
+        WorkoutTemplate(
+            id = "",
+            name = name.ifBlank { s.title },
+            items = s.entries.map { e ->
+                TemplateItem(
+                    id = newId(),
+                    chainId = if (e.skillId == null) e.chainId else null,
+                    exerciseId = if (e.skillId == null && e.chainId == null) e.exerciseId else null,
+                    focus = e.skillId?.let { sid -> _state.value.focusSkills.indexOf(sid).takeIf { it >= 0 } },
+                    sets = maxOf(e.targetSets, e.sets.size),
+                    repLo = if (e.timed) 8 else e.lo, repHi = if (e.timed) 12 else e.hi,
+                    secLo = if (e.timed) e.lo else 20, secHi = if (e.timed) e.hi else 30,
+                    rest = e.rest,
+                )
+            }.filter { it.chainId != null || it.exerciseId != null || it.focus != null },
+        )
+    )
 
     fun setSound(on: Boolean) = update { it.copy(sound = on) }
 

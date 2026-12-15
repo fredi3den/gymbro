@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import app.gymbro.Goal
 import app.gymbro.Pattern
 import app.gymbro.Tier
 
@@ -75,26 +74,6 @@ fun tierColor(t: Tier): Color = when (t) {
     Tier.FOUNDATION -> Teal
     Tier.INTERMEDIATE -> Color(0xFFFFB020)
     Tier.ADVANCED -> Flame
-}
-
-fun goalColor(g: Goal): Color = when (g) {
-    Goal.FOUNDATION -> Teal
-    Goal.STRENGTH -> Flame
-    Goal.MUSCLE -> Color(0xFFFB923C)
-    Goal.SKILLS -> Lavender
-    Goal.CONDITIONING -> Color(0xFFF472B6)
-    Goal.ENDURANCE -> Sky
-    Goal.MOBILITY -> Color(0xFF94A3B8)
-}
-
-fun goalIcon(g: Goal): ImageVector = when (g) {
-    Goal.FOUNDATION -> Icons.Filled.Star
-    Goal.STRENGTH -> Icons.Filled.FitnessCenter
-    Goal.MUSCLE -> Icons.Filled.TrendingUp
-    Goal.SKILLS -> Icons.Filled.SportsGymnastics
-    Goal.CONDITIONING -> Icons.Filled.LocalFireDepartment
-    Goal.ENDURANCE -> Icons.Filled.Timer
-    Goal.MOBILITY -> Icons.Filled.SelfImprovement
 }
 
 val SkillIcon: ImageVector = Icons.Filled.SportsMartialArts

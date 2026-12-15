@@ -77,6 +77,7 @@ import app.gymbro.formatValue
 import app.gymbro.previousEntries
 import app.gymbro.shifted
 import app.gymbro.streakAtTop
+import app.gymbro.suggestedValue
 import app.gymbro.targetText
 import kotlinx.coroutines.delay
 
@@ -285,8 +286,7 @@ private fun EntryCard(
     val last = remember(entry.exerciseId, session.id, data.sessions.size) {
         data.previousEntries(entry.exerciseId, session.id).firstOrNull()
     }
-    val nextIndex = entry.sets.size
-    val suggested = last?.sets?.getOrNull(nextIndex)?.value ?: entry.sets.lastOrNull()?.value ?: if (entry.timed) entry.lo else entry.lo
+    val suggested = data.suggestedValue(session, entry)
     var value by remember(entry.id, entry.exerciseId) { mutableIntStateOf(suggested) }
     var menuOpen by remember { mutableStateOf(false) }
     var showCue by remember { mutableStateOf(false) }

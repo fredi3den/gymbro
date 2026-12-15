@@ -35,7 +35,8 @@ data class Session(
     val id: String,
     val startedAt: Long,
     val endedAt: Long? = null,
-    val programId: String? = null,
+    /** The workout you made that this session came from, if any. */
+    val templateId: String? = null,
     val title: String = "Workout",
     val note: String = "",
     val entries: List<Entry> = emptyList(),
@@ -53,8 +54,10 @@ data class AppData(
     val skillLevels: Map<String, Int> = emptyMap(),
     val unlocks: List<SkillUnlock> = emptyList(),
     val focusSkills: List<String> = listOf("lsit", "handstand"),
-    val programId: String? = null,
-    val programDay: Int = 0,
+    /** Workouts you made, in the order you do them. */
+    val templates: List<WorkoutTemplate> = emptyList(),
+    /** Index in [templates] of the workout that's up next. */
+    val nextWorkout: Int = 0,
     val sessions: List<Session> = emptyList(),
     val active: Session? = null,
     val placed: Boolean = false,
@@ -83,29 +86,37 @@ fun AppData.skillComplete(skillId: String): Boolean = skill(skillId)?.let { skil
 
 // ---------------------------------------------------------------- building workouts
 
-fun AppData.entryFor(slot: Slot, id: String): Entry? {
-    slot.focus?.let { idx ->
+fun AppData.entryFor(item: TemplateItem, id: String): Entry? {
+    item.focus?.let { idx ->
         val skillId = focusSkills.getOrNull(idx) ?: return null
         val s = skill(skillId) ?: return null
-        val step = skillStep(skillId)
-        return skillEntry(s, step, id, slot.rest)
+        return skillEntry(s, skillStep(skillId), id, item.rest)
     }
-    val exId = slot.exercise ?: slot.chain?.let { currentExercise(it)?.id } ?: return null
+    val exId = item.exerciseId ?: item.chainId?.let { currentExercise(it)?.id } ?: return null
     val ex = exercise(exId) ?: return null
-    val range = if (ex.timed) slot.secs else slot.reps
     return Entry(
         id = id,
         exerciseId = ex.id,
         name = ex.name,
         timed = ex.timed,
         perSide = ex.perSide,
-        chainId = slot.chain,
-        targetSets = slot.sets,
-        lo = range.first,
-        hi = range.last,
-        rest = slot.rest,
+        chainId = item.chainId,
+        targetSets = item.sets,
+        lo = if (ex.timed) item.secLo else item.repLo,
+        hi = if (ex.timed) item.secHi else item.repHi,
+        rest = item.rest,
     )
 }
+
+/** What a workout line means right now, e.g. "Pull-ups · your level" or "Focus skill 1". */
+fun AppData.itemTitle(item: TemplateItem): String = when {
+    item.focus != null -> focusSkills.getOrNull(item.focus)?.let { skill(it)?.name }?.let { "★ $it" } ?: "★ Focus skill ${item.focus + 1} (none picked)"
+    item.chainId != null -> currentExercise(item.chainId)?.name ?: item.chainId
+    else -> item.exerciseId?.let { exercise(it)?.name } ?: "?"
+}
+
+/** Is the line a hold (seconds) right now? */
+fun AppData.itemTimed(item: TemplateItem): Boolean = entryFor(item, "")?.timed ?: false
 
 fun skillEntry(s: Skill, step: Int, id: String, rest: Int = 90): Entry {
     val node = s.nodes[step]
@@ -138,19 +149,38 @@ fun freeEntry(ex: Exercise, id: String, chainId: String? = null): Entry = Entry(
     rest = 90,
 )
 
-fun AppData.buildSession(day: Day, programId: String?, now: Long, newId: () -> String): Session = Session(
+fun AppData.buildSession(t: WorkoutTemplate, now: Long, newId: () -> String): Session = Session(
     id = newId(),
     startedAt = now,
-    programId = programId,
-    title = day.name,
-    note = day.note,
-    entries = day.slots.mapNotNull { entryFor(it, newId()) },
+    templateId = t.id,
+    title = t.name,
+    note = t.note,
+    entries = t.items.mapNotNull { entryFor(it, newId()) },
 )
 
-/** The next day of the active program, if there is one. */
-fun AppData.nextDay(): Day? {
-    val p = program(programId) ?: return null
-    return p.days[programDay.mod(p.days.size)]
+/** The workout that's up next in your rotation, if you made any. */
+fun AppData.nextTemplate(): WorkoutTemplate? =
+    if (templates.isEmpty()) null else templates[nextWorkout.mod(templates.size)]
+
+/** After finishing a workout from your list, the one after it is up next. */
+fun AppData.advancedPast(templateId: String?): AppData {
+    val i = templates.indexOfFirst { it.id == templateId }
+    return if (i < 0) this else copy(nextWorkout = (i + 1).mod(templates.size))
+}
+
+/** The exercise you're on: the first one with sets still to do. */
+fun Session.currentEntry(): Entry? = entries.firstOrNull { it.sets.size < it.targetSets }
+
+/** Value to suggest for the next set: last time's number for that set, else your last set today, else the low end of the target. */
+fun AppData.suggestedValue(session: Session, entry: Entry): Int {
+    val last = previousEntries(entry.exerciseId, session.id).firstOrNull()
+    return last?.sets?.getOrNull(entry.sets.size)?.value ?: entry.sets.lastOrNull()?.value ?: entry.lo
+}
+
+/** Days this week (Monday = 1) with at least one workout. */
+fun AppData.trainedDaysThisWeek(today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Set<Int> {
+    val start = today.weekStart()
+    return sessions.map { it.date(zone) }.filter { !it.isBefore(start) && !it.isAfter(today) }.map { it.dayOfWeek.value }.toSet()
 }
 
 /** Moves an entry one step easier (-1) or harder (+1) along its chain. Doesn't change your level. */
